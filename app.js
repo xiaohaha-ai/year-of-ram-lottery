@@ -4,12 +4,13 @@ const overlay = document.querySelector('#overlay');
 const notice = document.querySelector('#notice');
 const picture = name => `./assets/png/${name}.png`;
 const art = ['gift-box','voucher','tea-bowl','ram-mug','porcelain-ram','scented-candle'];
-const labels = {AWARDED:'已中奖',EXPIRED:'已逾期',UNUSED:'待使用',USED:'已使用'};
+const labels = {AWARDED:'已中奖',EXPIRED:'已逾期',UNUSED:'待使用',USED:'已使用',ADDRESS_REQUIRED:'待填写地址',PENDING:'待发货',SHIPPED:'已发货'};
 const tabs = {prizes:'我的奖品',history:'抽奖记录'};
 const state = {chances:0, records:[], tab:'prizes', drawing:false, angle:0, routeVersion:0};
 let lastFocus, timer;
+const focusable='button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [href]';
 const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const image = (name, cls='', alt='') => `<img src="${picture(name)}" class="${cls}" alt="${escape(alt)}" draggable="false">`;
+const image = (name, cls='', alt='', lazy=false) => `<img src="${picture(name)}" class="${cls}" alt="${escape(alt)}" draggable="false"${lazy?' loading="lazy"':''}>`;
 function toast(text) {
   notice.textContent=text;clearTimeout(timer);timer=setTimeout(()=>notice.textContent='',2800);
 }
@@ -42,26 +43,30 @@ const wheelSlots = [
 ];
 function wheelMarkup() {
   const slots=wheelSlots.map(([icon,name,x,y,width],i)=>`<div class="wheel-slot slot-${i}" style="left:${x}%;top:${y}%"><img src="./assets/wheel/${icon}.png" alt="" style="width:${width/32*100}%"><span>${name}</span></div>`).join('');
-  return `<img class="piece" style="${placed(15,151,326,334)}" src="./assets/wheel/rim.png" alt=""><div class="piece wheel" style="${placed(32,170,295,295)}">${slots}</div><img class="piece" style="${placed(164,148,30,27)}" src="./assets/wheel/pointer.png" alt="">`;
+  return `<img class="piece" style="${placed(15,151,326,334)}" src="./assets/wheel/rim.v1.webp" fetchpriority="high" alt=""><div class="piece wheel" style="${placed(32,170,295,295)}">${slots}</div><img class="piece" style="${placed(164,148,30,27)}" src="./assets/wheel/pointer.png" alt="">`;
 }
-function home() {
-  app.innerHTML=`<section class="home" aria-label="羊年到 · 新春抽奖"><h1 class="sr-only">羊年到 · 新春幸运抽奖</h1><div class="stage">
-    ${piece('porcelain-ram',[12,45,116,139])}${piece('year-title',[133,77,154,72])}
-    <button class="piece rules-link" data-act="rules" style="${placed(238,34,89,39)}">活动规则 ›</button>
-    ${wheelMarkup()}
-    <button class="piece" data-act="draw" ${state.status!=='ACTIVE'?'disabled':''} aria-label="立即抽奖" style="${placed(127,269,104,103)}"><span class="draw-text">立即<br>抽奖</span></button>
-    <div class="piece chance" style="${placed(89,502,176,46)}">${statusText() || `剩余 <em>${state.chances}</em> 次`}</div>
-    <button class="piece" data-act="center" aria-label="我的奖品" style="${placed(89,565,176,51)}"><span class="gift-symbol" aria-hidden="true"></span>我的奖品</button>
-    </div><div class="tail"></div></section>`;
-  app.querySelector('.wheel').style.transform=`rotate(${state.angle}deg)`;
+function home(pending=false) {
+  if (!app.querySelector('.home')) {
+    app.innerHTML=`<section class="home" aria-label="羊年到 · 新春抽奖"><h1 class="sr-only">羊年到 · 新春幸运抽奖</h1><div class="stage">
+      ${piece('porcelain-ram',[12,45,116,139])}${piece('year-title',[133,77,154,72])}
+      <button class="piece rules-link" data-act="rules" style="${placed(238,34,89,39)}">活动规则 ›</button>
+      ${wheelMarkup()}
+      <button class="piece" data-act="draw" disabled aria-label="立即抽奖" style="${placed(127,269,104,103)}"><span class="draw-text">立即<br>抽奖</span></button>
+      <div class="piece chance" style="${placed(89,502,176,46)}"></div>
+      <button class="piece" data-act="center" aria-label="我的奖品" style="${placed(89,565,176,51)}"><span class="gift-symbol" aria-hidden="true"></span>我的奖品</button>
+      </div><div class="tail"></div></section>`;
+    app.querySelector('.wheel').style.transform=`rotate(${state.angle}deg)`;
+  }
+  app.querySelector('[data-act="draw"]').disabled=pending || state.status!=='ACTIVE';
+  app.querySelector('.chance').innerHTML=pending ? '读取抽奖机会…' : statusText() || `剩余 <em>${state.chances}</em> 次`;
 }
 function shell(title,content) {
   app.innerHTML=`<section class="sheet"><header><button class="back" aria-label="返回" data-act="back"></button><h1>${title}</h1>${image('cloud')}</header><div class="content">${content}</div></section>`;
 }
-function prizeCard(r) {
-  const action = r.state === 'UNUSED' ? '去使用' : ''; 
-  return `<article class="card prize">${image(art[r.slot],'prize-art',r.prize_name)}<div class="prize-info"><h3>${escape(r.prize_name)}</h3>
-  ${r.state==='UNUSED'?'':`<span class="badge">${labels[r.state]||'处理中'}</span>`}
+function prizeCard(r,index) {
+  const action={ADDRESS_REQUIRED:'填写地址',PENDING:'修改地址',SHIPPED:'查看物流'}[r.shipping_status] || (r.state==='UNUSED'?'去使用':'');
+  return `<article class="card prize">${image(art[r.slot],'prize-art',r.prize_name,index>1)}<div class="prize-info"><h3>${escape(r.prize_name)}</h3>
+  ${r.state==='UNUSED'?'':`<span class="badge">${labels[r.shipping_status || r.state]||'处理中'}</span>`}
   ${action?`<button class="gold" data-act="record" data-id="${escape(r.record_id)}">${action}</button>`:''}</div></article>`;
 }
 function wechatStart(scope) {
@@ -81,7 +86,7 @@ function center() {
   const nav=Object.entries(tabs).map(([key,title])=>`<button class="tab ${state.tab===key?'on':''}" aria-pressed="${state.tab===key}" data-act="tab" data-tab="${key}">${title}</button>`).join('');
   let list;
   if(state.tab==='prizes') list=state.records.map(prizeCard).join('');
-  else if(state.tab==='history') list=state.records.map(r=>`<article class="history card"><div><b>${escape(r.prize_name)}</b><br><small>${escape(r.created_at.slice(0,16).replace('T',' '))}</small></div><span>${labels[r.state]||''}</span></article>`).join('');
+  else if(state.tab==='history') list=state.records.map(r=>`<article class="history card"><div><b>${escape(r.prize_name)}</b><br><small>${escape(r.created_at.slice(0,16).replace('T',' '))}</small></div><span>${labels[r.shipping_status || r.state]||''}</span></article>`).join('');
   shell('查看中心',`${profileRow()}<nav class="tabs" aria-label="记录分类">${nav}</nav><div>${list||`<div class="card empty">暂无相关记录</div>`}</div>`);
 }
 function closeModal() {
@@ -91,7 +96,7 @@ function closeModal() {
 function dialog(content,cls='') {
   lastFocus=document.activeElement;app.inert=true;document.body.classList.add('modal-open');
   overlay.innerHTML=`<div class="scrim"><div class="dialog-group"><section class="dialog ${cls}" role="dialog" aria-modal="true" aria-labelledby="dialog-title">${content}</section><button class="close" data-act="close" aria-label="关闭"><span>×</span></button></div></div>`;
-  overlay.querySelector('button')?.focus({preventScroll:true});
+  overlay.querySelector(focusable)?.focus({preventScroll:true});
 }
 function rules() {
   dialog(`<h2 id="dialog-title">活动规则</h2><div class="rulebody"><div><span class="rule-label">参与方式</span><p>每天可抽 1 次，次日零点更新。</p></div><div><span class="rule-label">奖品说明</span><p>奖品以实际抽奖结果为准。</p></div><div><span class="rule-label">中奖记录</span><p>可在「我的奖品」查看中奖结果。</p></div></div><button class="gold modal-action" data-act="close">我知道了</button>`,'rules');
@@ -102,8 +107,19 @@ function result(r) {
 function showRecord(id) {
   const r=state.records.find(r=>r.record_id===id);if(!r)return;
   closeModal();
-  if(r.slot===1){dialog(`<h2 id="dialog-title">新春礼券</h2>${image('voucher','hero-prize')}<p>预览券码<br><strong>${escape(r.coupon_code)}</strong></p><button class="gold modal-action" data-act="copy" data-id="${escape(id)}">复制券码</button>`,'small-dialog');return;}
-
+  if(r.slot===1){
+    const codeLabel=state.mode==='demo'?'预览券码':'礼券券码';
+    dialog(`<h2 id="dialog-title">新春礼券</h2>${image('voucher','hero-prize')}<p>${codeLabel}<br><strong>${escape(r.coupon_code)}</strong></p><button class="gold modal-action" data-act="copy" data-id="${escape(id)}">复制券码</button>`,'small-dialog');
+  } else if(r.shipping_status==='SHIPPED') {
+    dialog(`<h2 id="dialog-title">配送进度</h2><p>${escape(r.prize_name)}已发货<br>${escape(r.carrier)}<br><strong class="tracking">${escape(r.tracking)}</strong></p>`,'small-dialog');
+  } else if(r.shipping_status) {
+    dialog(`<h2 id="dialog-title">收货地址</h2><form class="shipping-form" data-shipping="${escape(id)}">
+      <p>收货资料仅用于本次奖品寄送。</p>
+      <label>收货人<input name="name" autocomplete="shipping name" value="${escape(r.name)}" maxlength="40" required></label>
+      <label>手机号<input name="phone" type="tel" autocomplete="shipping tel" value="${escape(r.phone)}" minlength="7" maxlength="24" required></label>
+      <label>详细地址<textarea name="address" autocomplete="shipping street-address" minlength="6" maxlength="240" required>${escape(r.address)}</textarea></label>
+      <p class="shipping-error" role="alert"></p><button type="submit" class="gold">保存收货信息</button></form>`,'small-dialog shipping-dialog');
+  }
 }
 async function draw() {
   if(state.drawing)return;
@@ -124,6 +140,7 @@ async function draw() {
 }
 async function renderRoute() {
   const version=++state.routeVersion;closeModal();
+  if(routePath()==='/' && !app.querySelector('.home')) home(true);
   try {
     const init=await api('activity/init');if(version!==state.routeVersion)return;
     state.mode=init.mode;state.profile=init.profile;
@@ -140,7 +157,7 @@ async function renderRoute() {
     if(routePath()==='/'){home();return;}
     const data=await api('center/records?tab=prizes');if(version!==state.routeVersion)return;state.records=data.records;
     center();
-  }catch(err){app.innerHTML=`<div class="fatal">${escape(err.message)}<p><button data-act="retry">重新加载</button></p></div>`;}
+  }catch(err){if(version===state.routeVersion) app.innerHTML=`<div class="fatal">${escape(err.message)}<p><button data-act="retry">重新加载</button></p></div>`;}
 }
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-act]');if(!b){if(e.target.classList.contains('scrim'))closeModal();return;}
@@ -152,11 +169,24 @@ document.addEventListener('click',async e=>{
     case 'copy':try{await navigator.clipboard.writeText(state.records.find(r=>r.record_id===b.dataset.id).coupon_code);toast('券码已复制')}catch{toast('请长按券码复制')}break;
   }
 });
+overlay.addEventListener('submit',async e=>{
+  const form=e.target.closest('[data-shipping]');if(!form)return;
+  e.preventDefault();
+  const btn=form.querySelector('button'),error=form.querySelector('.shipping-error');
+  btn.disabled=true;error.textContent='';
+  try {
+    const r=await api('center/shipping',{...Object.fromEntries(new FormData(form)),record_id:form.dataset.shipping});
+    state.records=state.records.map(item=>item.record_id===r.record_id?r:item);
+    if(!form.isConnected)return;
+    closeModal();center();toast('收货信息已保存');
+  }catch(err){error.textContent=err.message;}
+  finally{btn.disabled=false;}
+});
 window.addEventListener('hashchange',()=>{scrollTo(0,0);renderRoute();});
 document.addEventListener('keydown',e=>{
   if(!overlay.childElementCount)return;
   if(e.key==='Escape'){closeModal();return;}if(e.key!=='Tab')return;
-  const btns=[...overlay.querySelectorAll('button')],first=btns[0],last=btns.at(-1);
+  const controls=[...overlay.querySelectorAll(focusable)],first=controls[0],last=controls.at(-1);
   if(e.shiftKey && document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first.focus();}
 });
 renderRoute();
