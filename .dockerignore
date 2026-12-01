@@ -1,0 +1,12 @@
+**
+!server.py
+!admin.py
+!lottery_data.py
+!wechat_auth.py
+!wechat_jssdk.py
+!public/
+!public/**
+**/.DS_Store
+**/.env*
+**/*.sqlite*
+**/*.db
